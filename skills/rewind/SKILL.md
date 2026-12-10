@@ -25,7 +25,7 @@ It has gaps. This skill covers them.
 ## After
 
 - Run the tests or the build. If it broke, tell the user straight away and remind them:
-  "Press Esc twice and pick the prompt before this one to restore the code. It costs no tokens."
+  "Run /rewind-map to see which prompt to pick, then press Esc twice and pick it. Restoring costs no tokens."
 - If they want to keep the change, suggest a commit.
 
 ## What rewind can't save you from
