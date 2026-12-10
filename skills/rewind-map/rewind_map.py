@@ -4,6 +4,8 @@ usage: python rewind_map.py [project_dir]
 """
 import datetime as dt, glob, json, os, re, subprocess, sys
 
+# shell commands that change files behind rewind's back
+RISKY = re.compile(r"\b(rm|mv|rmdir|del|rd|Remove-Item|Move-Item)\b|sed\s+-i|git\s+(reset|checkout|restore|clean|stash|rebase|revert|merge|pull)\b")
 SKIP = ("<task-notification", "<system-reminder", "<local-command", "[Request interrupted", "<command-name", "Caveat:")
 
 
@@ -16,12 +18,24 @@ def prompts(cwd, limit=12):
     key = re.sub(r"[^A-Za-z0-9]", "-", os.path.abspath(cwd))
     files = glob.glob(os.path.join(os.path.expanduser("~"), ".claude", "projects", key, "*.jsonl"))
     if not files:
-        return []
-    seen, out = set(), []
+        return [], {}, {}
+    seen, out, shell, edits = set(), [], {}, {}
     for line in open(max(files, key=os.path.getmtime), encoding="utf-8", errors="replace"):
         try:
             d = json.loads(line)
         except ValueError:
+            continue
+        if d.get("type") == "assistant" and out:
+            for b in d.get("message", {}).get("content", []):
+                if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+                    fp = b.get("input", {}).get("file_path") or b.get("input", {}).get("notebook_path")
+                    if fp:
+                        edits.setdefault(out[-1][0], {})[os.path.basename(fp)] = 1
+                if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") in ("Bash", "PowerShell"):
+                    cmd = " ".join(str(b.get("input", {}).get("command", "")).split())
+                    m = RISKY.search(cmd)
+                    if m:
+                        shell.setdefault(out[-1][0], []).append(m.group(0))
             continue
         if d.get("type") != "user" or d.get("isMeta") or d.get("promptId") in seen:
             continue
@@ -33,13 +47,13 @@ def prompts(cwd, limit=12):
         seen.add(d.get("promptId"))
         ts = dt.datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).timestamp()
         out.append((ts, "prompt", text))
-    return out[-limit:]
+    return out[-limit:], shell, edits
 
 
 def main():
     cwd = sys.argv[1] if len(sys.argv) > 1 else os.getcwd()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    events = prompts(cwd)
+    events, shell, edits = prompts(cwd)
     dirty = git(["status", "--porcelain"], cwd)
     log = git(["log", "-8", "--format=%ct|%h|%s"], cwd)
     commits = []
@@ -70,6 +84,13 @@ def main():
             num = n_prompts.index((ts, kind, text)) + 1
             mark = "   <== PICK THIS" if target and (ts, kind, text) == target else ""
             print(f"      | [prompt {num:>2}] {when}  {text[:55]}{mark}")
+            if ts in edits:
+                names = list(edits[ts])
+                more = f" +{len(names) - 3}" if len(names) > 3 else ""
+                print(f"      |    edited: {', '.join(names[:3])}{more}")
+            if ts in shell:
+                cmds = ", ".join(dict.fromkeys(shell[ts]))
+                print(f"      |    ! shell changes ({cmds[:40]}): rewind can't undo these")
     print("\nHOW TO UNDO")
     if target:
         print(" 1. Press Esc twice (or /rewind) and pick the prompt marked above.")

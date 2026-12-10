@@ -20,6 +20,44 @@ But rewind doesn't track files changed by shell commands (`rm`, `mv`, `sed -i`..
 - edit with tracked tools instead of shell commands
 - tell you exactly how to rewind when something breaks
 
+`/rewind-map` also lists the files Claude edited under each prompt, and flags prompts where Claude ran shell commands that rewind can't undo (`rm`, `mv`, `sed -i`, `git reset`, `git checkout`, `git restore`, `git clean`...):
+
+```
+      | [prompt  1] Dec 10 22:01  refactor the parser
+      |    edited: parser.ts, lexer.ts
+      |    ! shell changes (git reset, rm): rewind can't undo these
+```
+
+## When Claude runs git itself
+
+Rewind only restores files that Claude's edit tools changed. Git commands run in the shell are invisible to it. Tested on a scratch repo:
+
+- `git reset --hard` wipes every uncommitted change, including your own work Claude never touched. Rewind has no copy of that.
+- `git checkout -- file`, `git restore` and `git clean -fd` do the same for their files.
+- A commit Claude makes mid-refactor is not undone by rewind. Use `git reset` or `git revert`.
+
+What helps, strongest first:
+
+1. Run the refactor in a separate worktree: `git worktree add ../myapp-refactor`. A bad run is a folder you delete.
+2. Make a checkpoint commit first (the `rewind` skill offers one).
+3. Deny the destructive commands in the project's `.claude/settings.json`:
+
+```json
+{
+  "permissions": {
+    "deny": [
+      "Bash(rm:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git checkout -- :*)",
+      "Bash(git restore:*)",
+      "Bash(git clean:*)"
+    ]
+  }
+}
+```
+
+Deny rules match the command text, so `find -delete` or a Python `os.remove` still get through. Treat them as a guardrail, not a guarantee.
+
 ## Install
 
 ```bash

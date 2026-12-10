@@ -20,6 +20,7 @@ It has gaps. This skill covers them.
 
 - Change files with the Edit/Write tools, not shell commands. Rewind only tracks edits made by those tools.
 - Never delete, move or overwrite files with `rm`, `mv`, `cp`, `sed -i` or redirects during a risky change. Rewind cannot undo them. If one is needed, say so first and make sure git has a copy.
+- Do not run `git reset --hard`, `git checkout -- <file>`, `git restore`, `git clean` or `git stash` mid-task without asking. They discard uncommitted work, including the user's own, and rewind cannot bring it back. Prefer a worktree (`git worktree add ../<name>`) for a big refactor so the main checkout is never touched.
 - Subagent edits are not reliably restored either. Keep risky edits in the main session.
 
 ## After
